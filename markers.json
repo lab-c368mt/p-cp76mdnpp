@@ -1,0 +1,87 @@
+{
+ "dictionary": "WINDOW_2x2",
+ "marker_mm": 50,
+ "box_mm": 68,
+ "heights_mm": {
+  "A": 190,
+  "B": 175,
+  "C": 160
+ },
+ "gap_mm": 300,
+ "centres_cm": {
+  "A": [
+   0,
+   0
+  ],
+  "B": [
+   36.8,
+   0
+  ],
+  "C": [
+   0,
+   36.8
+  ]
+ },
+ "markers": {
+  "1": {
+   "box": "B",
+   "side": 2,
+   "centre_height_mm": 125
+  },
+  "2": {
+   "box": "C",
+   "side": 4,
+   "centre_height_mm": 125
+  },
+  "3": {
+   "box": "A",
+   "side": 1,
+   "centre_height_mm": 125
+  },
+  "4": {
+   "box": "C",
+   "side": 2,
+   "centre_height_mm": 125
+  },
+  "5": {
+   "box": "A",
+   "side": 3,
+   "centre_height_mm": 125
+  },
+  "6": {
+   "box": "B",
+   "side": 1,
+   "centre_height_mm": 125
+  },
+  "8": {
+   "box": "A",
+   "side": 2,
+   "centre_height_mm": 125
+  },
+  "9": {
+   "box": "B",
+   "side": 3,
+   "centre_height_mm": 125
+  },
+  "10": {
+   "box": "C",
+   "side": 1,
+   "centre_height_mm": 125
+  },
+  "12": {
+   "box": "C",
+   "side": 3,
+   "centre_height_mm": 125
+  },
+  "13": {
+   "box": "B",
+   "side": 4,
+   "centre_height_mm": 125
+  },
+  "14": {
+   "box": "A",
+   "side": 4,
+   "centre_height_mm": 125
+  }
+ }
+}
