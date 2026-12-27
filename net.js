@@ -26,7 +26,7 @@ function car({stream,onMsg,onState,onDrop}){
     peer.on('error',e=>{if(e.type=='unavailable-id'||e.type=='network'||e.type=='server-error'||e.type=='socket-error'){onState('מנסה שוב');peer.destroy();setTimeout(open,2500)}});
     peer.on('connection',c=>{let role='';const t=setTimeout(()=>role||c.close(),6000); // whoever does not show the key is closed
       c.on('data',m=>{if(!role){if(!m||m.k!==key)return c.close();clearTimeout(t);role=m.role;
-          if(role=='view'){if(view&&view!==c)view.close();view=c;out=o=>c.open&&c.send(o);if(viewCall)viewCall.close();viewCall=peer.call(c.peer,stream);setTimeout(()=>viewCall&&viewCall.peerConnection&&tune(viewCall.peerConnection),1200);onState('מחובר')}
+          if(role=='view'){if(view&&view!==c){const v=view;try{v.send({bye:1})}catch(e){}setTimeout(()=>v.close(),400)}view=c;out=o=>c.open&&c.send(o);if(viewCall)viewCall.close();viewCall=peer.call(c.peer,stream);setTimeout(()=>viewCall&&viewCall.peerConnection&&tune(viewCall.peerConnection),1200);onState('מחובר')}
           c.send({hi:1});return}
         if(m.ping)return c.send({pong:m.ping,v:!!view});onMsg(m,role)});
       c.on('close',()=>{if(c===view){view=null;out=null;onState('נותק');onDrop()}})})};
@@ -43,7 +43,7 @@ function join(role,{video,onMsg,onState}){
     my.on('call',c=>{if(me!==gen||c.peer!==ID||role!='view')return;c.answer();c.on('stream',s=>{if(video.srcObject===s)return;video.srcObject=s;const r=c.peerConnection.getReceivers()[0];if(r&&'playoutDelayHint'in r)r.playoutDelayHint=0;video.play().catch(()=>{})})});
     my.on('error',e=>{if(e.type=='peer-unavailable')missing=true});
     my.on('open',()=>{if(me!==gen||conn)return;conn=my.connect(ID,{reliable:true,serialization:'json'});conn.on('open',()=>conn.send({k:key,role}));
-      conn.on('data',m=>{if(me!==gen)return;last=Date.now();if(m.hi){ok=true;out=o=>conn.open&&conn.send(o);onState('on');return}onMsg(m)});conn.on('close',()=>{if(me===gen)last=0})});
+      conn.on('data',m=>{if(me!==gen)return;last=Date.now();if(m.hi){ok=true;out=o=>conn.open&&conn.send(o);onState('on');return}if(m.bye){gen++;out=null;if(video)video.srcObject=null;setTimeout(()=>my.destroy(),200);onState('moved');return}onMsg(m)});conn.on('close',()=>{if(me===gen)last=0})});
     // watch: nothing heard for a while = start over
     for(let i=0;me===gen;i++){await wait(1000);if(me!==gen)return;if(ok)send({ping:Date.now()});if(missing){onState('nocar');await wait(1500);return me===gen&&go()}
       if(Date.now()-last>(ok?6000:14000)){onState(ok?'try':'blocked');return go()}}};
