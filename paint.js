@@ -49,7 +49,7 @@ function step(b,dt){const k=Math.max(1,Math.ceil(b.v.length()*dt/.8)),h=dt/k,p=b
     if(p.y<.3){decal(world,V(0,.06,0),V(1,0,0),V(0,0,-1),V(0,1,0),p.x,-p.z,-1e3,1e3,-1e3,1e3,b.c);spray(p,b.c,7,.6);emit('splat');return true}}
   return b.t>2.5||p.length()>400}
 // the monster is covered: bursts into paint, comes back after 5 seconds in another pose
-function gone(f){const i=mons.indexOf(f),c=prep(f.o).u.uAll.value,k=new THREE.Color(c.x,c.y,c.z);spray(f.c,k,34,1.5);world.remove(f.F);if(i>=0){mons[i]=null;wait[i]=5;nth[i]++}if(fish===f){fish=null;g.lock=false;g.st='search'}g.painted=(g.painted||0)+1}
+function gone(f){const i=mons.indexOf(f),c=prep(f.o).u.uAll.value,k=new THREE.Color(c.x,c.y,c.z);spray(f.c,k,34,1.5);world.remove(f.F);if(i>=0){mons[i]=null;wait[i]=5;nth[i]++}if(fish===f){fish=null;g.lock=false}g.painted=(g.painted||0)+1}
 function update(dt){T+=dt;for(let i=balls.length-1;i>=0;i--){const b=balls[i];b.t+=dt;if((b.tr-=dt)<0){b.tr=.03;const m=new THREE.Mesh(SG,b.m.material);m.scale.setScalar(rnd(.3,.12));m.position.copy(b.m.position);world.add(m);drops.push({m,v:b.v.clone().multiplyScalar(.12),t:.25,keep:1})}if(step(b,dt)){world.remove(b.m);balls.splice(i,1)}}
   for(let i=drops.length-1;i>=0;i--){const d=drops[i];d.t-=dt;d.v.y+=GR*.6*dt;d.m.position.addScaledVector(d.v,dt);if(d.t<.2)d.m.scale.multiplyScalar(1-Math.min(.9,dt*7));if(d.t<0||d.m.position.y<0){world.remove(d.m);if(!d.keep)d.m.material.dispose();drops.splice(i,1)}}
   for(let i=decals.length-1;i>=0;i--){const d=decals[i];d.t+=dt;if(d.t>14)d.m.material.opacity=Math.max(0,1-(d.t-14)/3);if(d.t>17){drop(d);decals.splice(i,1)}}

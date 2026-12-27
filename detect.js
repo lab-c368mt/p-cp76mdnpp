@@ -1,23 +1,23 @@
 // Marker detection (black square with 2x2 windows) and camera pose from known box positions. World units: cm. No dependencies.
 const Tracker=(()=>{
 const BOX={},N={1:[0,0,1],2:[1,0,0],3:[0,0,-1],4:[-1,0,0]};
-const world={},POS={},ids={};
+const world={},POS={},ids={};let cur=null,gid=0; // cur = the group of boxes the camera is working with now
 // a box may stand anywhere on the table: x, z, yaw (turn around the vertical). known = its place has been measured
 function setBox(b,x,z,yaw){const o=POS[b];o.x=x;o.z=z;o.yaw=yaw;const c=Math.cos(yaw),s=Math.sin(yaw);for(const id of ids[b]){const m=world[id],l=m.loc,T=p=>[x+p[0]*c+p[2]*s,p[1],z-p[0]*s+p[2]*c],D=p=>[p[0]*c+p[2]*s,0,-p[0]*s+p[2]*c];m.c=T(l.c);m.r=D(l.r);m.n=D(l.n);m.p=l.p.map(T)}}
-function setup(json){Object.assign(BOX,json.centres_cm);for(const b in BOX){POS[b]={x:0,z:0,yaw:0,known:false,q:[]};ids[b]=[]}for(const id in json.markers){const m=json.markers[id],n=N[m.side],r=[n[2],0,-n[0]],h=json.box_mm/20,s=json.marker_mm/20,y=m.centre_height_mm/10,c=[n[0]*h,y,n[2]*h],p=[[-1,1],[1,1],[1,-1],[-1,-1]].map(([a,b])=>[c[0]+r[0]*a*s,y+b*s,c[2]+r[2]*a*s]);ids[m.box].push(+id);world[id]={box:m.box,s,loc:{c,r,n,p}}}
+function setup(json){Object.assign(BOX,json.centres_cm);for(const b in BOX){POS[b]={x:0,z:0,yaw:0,g:++gid,met:false,q:[],get known(){return this.met&&this.g===cur}};ids[b]=[]}for(const id in json.markers){const m=json.markers[id],n=N[m.side],r=[n[2],0,-n[0]],h=json.box_mm/20,s=json.marker_mm/20,y=m.centre_height_mm/10,c=[n[0]*h,y,n[2]*h],p=[[-1,1],[1,1],[1,-1],[-1,-1]].map(([a,b])=>[c[0]+r[0]*a*s,y+b*s,c[2]+r[2]*a*s]);ids[m.box].push(+id);world[id]={box:m.box,s,loc:{c,r,n,p}}}
   for(const b in BOX)setBox(b,BOX[b][0],BOX[b][1],0)}
 let W=0,H=0,gray,bin,integ,mark;
 function detect(img){
   const w=img.width,h=img.height,d=img.data;if(w!==W||h!==H){W=w;H=h;gray=new Uint8Array(w*h);bin=new Uint8Array(w*h);mark=new Uint8Array(w*h);integ=new Uint32Array((w+1)*(h+1))}
   for(let i=0,j=0;i<w*h;i++,j+=4)gray[i]=(d[j]*77+d[j+1]*150+d[j+2]*29)>>8;
   const iw=w+1;for(let y=0;y<h;y++){let s=0;for(let x=0;x<w;x++){s+=gray[y*w+x];integ[(y+1)*iw+x+1]=integ[y*iw+x+1]+s}}
-  const R=Math.round(w/34);bin.fill(0);mark.fill(0);
+  const R=Math.round(Math.max(w,h)/34);bin.fill(0);mark.fill(0);
   for(let y=1;y<h-1;y++){const y0=Math.max(0,y-R),y1=Math.min(h,y+R+1);for(let x=1;x<w-1;x++){const x0=Math.max(0,x-R),x1=Math.min(w,x+R+1),s=integ[y1*iw+x1]-integ[y0*iw+x1]-integ[y1*iw+x0]+integ[y0*iw+x0];if((gray[y*w+x]+8)*(x1-x0)*(y1-y0)<s)bin[y*w+x]=1}}
   const D=[1,1+w,w,w-1,-1,-1-w,-w,1-w],out=[];
   for(let y=1;y<h-1;y++)for(let x=1;x<w-1;x++){const p0=y*w+x;if(!bin[p0]||bin[p0-1]||mark[p0])continue;
     const c=[];let p=p0,dir=5,n=0;do{mark[p]=1;c.push(p);let k=0;for(;k<8;k++){const nd=(dir+k)&7;if(bin[p+D[nd]]){p+=D[nd];dir=(nd+6)&7;break}}if(k===8)break}while(p!==p0&&++n<6000);
     if(c.length<48||n>=6000)continue;const q=quad(c,w);if(!q)continue;const m=decode(q);if(m)out.push(m)}
-  for(const m of out){const q=edges(m.p,3.5);if(q)m.p=q}
+  for(const m of out){const q=edges(m.p,3.5);if(q){m.p=q;m.sharp=true}}
   const best={};for(const m of out)if(!best[m.id]||m.area>best[m.id].area)best[m.id]=m;return Object.values(best)}
 function quad(c,w){const n=c.length,X=i=>c[i]%w,Y=i=>(c[i]/w)|0;
   const far=i=>{let b=0,k=i;for(let j=0;j<n;j++){const e=(X(j)-X(i))**2+(Y(j)-Y(i))**2;if(e>b){b=e;k=j}}return k};
@@ -46,9 +46,13 @@ function follow(ms,f,prev){const have=new Set(ms.map(m=>m.id)),out=ms.slice();co
     if(hi/nh-lo/nl>22)out.push({id:+id,area:P.area,p:e,followed:true})}return out}
 function homog(src,dst){const A=[];for(let i=0;i<4;i++){const[x,y]=src[i],[u,v]=dst[i];A.push([x,y,1,0,0,0,-u*x,-u*y,u],[0,0,0,x,y,1,-v*x,-v*y,v])}return solve(A,8)}
 function solve(A,n){for(let i=0;i<n;i++){let p=i;for(let r=i+1;r<n;r++)if(Math.abs(A[r][i])>Math.abs(A[p][i]))p=r;[A[i],A[p]]=[A[p],A[i]];if(Math.abs(A[i][i])<1e-12)return null;for(let r=0;r<n;r++)if(r!==i){const f=A[r][i]/A[i][i];if(f)for(let c=i;c<=n;c++)A[r][c]-=f*A[i][c]}}return A.slice(0,n).map((r,i)=>r[n]/r[i])}
+// the picture is upright, so a marker on a standing box has upright sides and is never wider than it is high
+function shape(P){const[a,b,c,d]=P,L=Math.hypot(d[0]-a[0],d[1]-a[1]),Q=Math.hypot(c[0]-b[0],c[1]-b[1]),w=(Math.hypot(b[0]-a[0],b[1]-a[1])+Math.hypot(c[0]-d[0],c[1]-d[1]))/2,h=(L+Q)/2;return Math.abs(d[0]-a[0])<L*.42&&Math.abs(c[0]-b[0])<Q*.42&&d[1]>a[1]&&c[1]>b[1]&&w<h*1.22&&w>h*.2&&Math.max(L,Q)<Math.min(L,Q)*1.6}
+// around the black square there must be white paper on every side
+function paper(h,lo,hi){let ok=0,n=0;for(const[x,y]of[[-.38,.7],[-.38,2],[-.38,3.3],[4.38,.7],[4.38,2],[4.38,3.3],[.7,-.4],[2,-.4],[3.3,-.4],[.7,4.4],[2,4.4],[3.3,4.4]]){const z=h[6]*x+h[7]*y+1,u=(h[0]*x+h[1]*y+h[2])/z,v=(h[3]*x+h[4]*y+h[5])/z;if(u<1||v<1||u>W-3||v>H-3)continue;n++;if(G(u,v)>lo+(hi-lo)*.76)ok++}return n>=6&&ok>=n-1}
 function decode(P){const h=homog([[0,0],[4,0],[4,4],[0,4]],P);if(!h)return null;const v=[];let lo=255,hi=0;
   for(let r=0;r<4;r++)for(let c=0;c<4;c++){let s=0;for(const[a,b]of[[.5,.5],[.3,.5],[.7,.5],[.5,.3],[.5,.7]]){const x=c+a,y=r+b,z=h[6]*x+h[7]*y+1,px=Math.round((h[0]*x+h[1]*y+h[2])/z),py=Math.round((h[3]*x+h[4]*y+h[5])/z);if(px<0||py<0||px>=W||py>=H)return null;s+=gray[py*W+px]}s/=5;v.push(s);lo=Math.min(lo,s);hi=Math.max(hi,s)}
-  if(hi-lo<50)return null;const t=(lo+hi)/2,m=(hi-lo)*.15,o=v.map(x=>x>t?1:0);if(v.some(x=>Math.abs(x-t)<m))return null;
+  if(hi-lo<50)return null;if(!shape(P)||!paper(h,lo,hi))return null;const t=(lo+hi)/2,m=(hi-lo)*.15,o=v.map(x=>x>t?1:0);if(v.some(x=>Math.abs(x-t)<m))return null;
   for(let i=0;i<16;i++)if(((i>>2)%3===0||i%4%3===0)&&o[i])return null;const id=o[5]*8+o[6]*4+o[9]*2+o[10];return world[id]?{id,area:P.area,p:P}:null}
 /* pose: Xc = R Xw + t, image y down, z forward */
 const mul=(A,v)=>[A[0]*v[0]+A[1]*v[1]+A[2]*v[2],A[3]*v[0]+A[4]*v[1]+A[5]*v[2],A[6]*v[0]+A[7]*v[1]+A[8]*v[2]],dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2],cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]],unit=a=>{const l=Math.hypot(...a)||1;return a.map(x=>x/l)};
@@ -59,7 +63,7 @@ function refine(pose,pts,f,it=12){let{R,t}=pose,lam=1e-3;const err=(R,t)=>{let e
       const J1=[a*c[1],g*c[2]-a*c[0],-g*c[1],g,0,a],J2=[-g*c[2]+b*c[1],-b*c[0],g*c[0],0,g,b],r1=u-x*g,r2=v-y*g;for(let i=0;i<6;i++){for(let j=0;j<6;j++)A[i][j]+=J1[i]*J1[j]+J2[i]*J2[j];A[i][6]+=J1[i]*r1+J2[i]*r2}}
     for(let i=0;i<6;i++)A[i][i]*=1+lam;const s=solve(A,6);if(!s)break;const R2=mm(rodr(s.slice(0,3)),R),t2=[t[0]+s[3],t[1]+s[4],t[2]+s[5]],e2=err(R2,t2);if(e2<e){const g=e-e2;R=R2;t=t2;e=e2;lam*=.3;if(g<1e-5*e)break}else{lam*=8;if(lam>1e6)break}}
   return{R,t,rms:Math.sqrt(e/pts.length)}}
-const ok=p=>p&&p.pos[1]>2&&p.pos[1]<45&&p.R[4]<-.5&&Math.abs(p.R[3])<.4&&Math.hypot(p.pos[0],p.pos[2])<260;
+const ok=p=>p&&p.pos[1]>1&&p.pos[1]<60&&p.R[4]<-.5&&Math.abs(p.R[3])<.36&&Math.hypot(p.pos[0],p.pos[2])<260;
 function pose(ms,f,prev){const a=pose1(ms,f,prev);if(ok(a)&&a.rms<tol(ms.length?ms:[{area:1}],3))return a;if(ms.length<2)return ok(a)?a:null; // a wrong marker: keep the largest set that agrees
   let best=null;for(const m of ms){const p=pose1([m],f,prev);if(!ok(p))continue;const inl=ms.filter(k=>k===m||world[k.id].p.every((w,i)=>{const c=mul(p.R,w),z=c[2]+p.t[2];return z>1&&Math.hypot((c[0]+p.t[0])/z*f-k.p[i][0]+W/2,(c[1]+p.t[1])/z*f-k.p[i][1]+H/2)<20}));const q=pose1(inl,f,prev);if(ok(q)&&(!best||q.n>best.n||q.n===best.n&&q.rms<best.rms))best=q}return best}
 function pose1(ms,f,prev){if(!ms.length)return null;const cx=W/2,cy=H/2,pts=[];for(const m of ms)world[m.id].p.forEach((w,i)=>pts.push([w,m.p[i][0]-cx,m.p[i][1]-cy]));
@@ -82,7 +86,14 @@ function track(ms,f,prev){if(!prev)return pose(ms,f,null);if(!ms.length)return n
 // which markers may be used for the camera position: only boxes whose place is known. The first box seen becomes the starting point
 // folded paper is never a perfect box: allowed error grows with the size of the marker in the picture
 const tol=(ms,k)=>Math.max(k,k*Math.sqrt(Math.max(...ms.map(m=>m.area)))/45);
-let alone=0;function pick(ms){const k=ms.filter(m=>POS[world[m.id].box].known);if(k.length||!ms.length){alone=0;return k}const b=world[ms.reduce((a,b)=>b.area>a.area?b:a).id].box;if(!Object.values(POS).some(p=>p.known)||++alone>10){POS[b].known=true;POS[b].q=[];alone=0;return ms.filter(m=>world[m.id].box===b)}return[]}
+// a marker counts only after it was seen in the same place for several pictures. The first box seen starts a group of its own.
+let seenAt={};function steady(ms,need=5){const now={};for(const m of ms){const c=[(m.p[0][0]+m.p[2][0])/2,(m.p[0][1]+m.p[2][1])/2],o=seenAt[m.id],r=Math.sqrt(m.area);now[m.id]={c,r,miss:0,n:o&&Math.hypot(o.c[0]-c[0],o.c[1]-c[1])<r*.9+14&&r<o.r*1.5&&r>o.r*.66?o.n+(m.sharp||m.followed?1:.34):0}}
+  for(const id in seenAt)if(!now[id]&&seenAt[id].miss<3)now[id]={...seenAt[id],miss:seenAt[id].miss+1};seenAt=now;return ms.filter(m=>now[m.id].n>=need)}
+let alone=0;function pick(ms,f){const st=steady(ms),k=ms.filter(m=>POS[world[m.id].box].known);if(k.length){alone=0;return k}if(!st.length||++alone<3)return[];
+  const m=st.reduce((a,b)=>b.area>a.area?b:a),b=world[m.id].box,same=st.filter(k=>POS[world[k.id].box].g===POS[b].g&&(POS[world[k.id].box].met||world[k.id].box===b));if(f&&!pose(st.filter(k=>world[k.id].box===b),f,null))return[];
+  POS[b].met=true;POS[b].q=[];cur=POS[b].g;alone=0;return same}
+// move a whole group so that box b comes to (x,z,yaw), and join it to the current group
+function join(b,x,z,yaw){const o={...POS[b],x:POS[b].x,z:POS[b].z,yaw:POS[b].yaw},g=POS[b].g,a=yaw-o.yaw,c=Math.cos(a),s=Math.sin(a);for(const k in POS){const p=POS[k];if(p.g!==g)continue;const dx=p.x-o.x,dz=p.z-o.z;setBox(k,x+dx*c+dz*s,z-dx*s+dz*c,p.yaw+a);p.g=cur;p.q=[]}POS[b].met=true}
 // place of one box (x, z, yaw) that fits its markers best, for a given camera position
 function fitBox(ms,f,P){const pts=[];for(const m of ms)world[m.id].loc.p.forEach((l,i)=>pts.push([l,m.p[i][0]-W/2,m.p[i][1]-H/2]));
   const err=(v,out)=>{const c=Math.cos(v[2]),s=Math.sin(v[2]);let e=0;for(const[l,a,b]of pts){const q=mul(P.R,[v[0]+l[0]*c+l[2]*s,l[1],v[1]-l[0]*s+l[2]*c]),z=q[2]+P.t[2];if(z<2)return 1e9;const du=(q[0]+P.t[0])/z*f-a,dv=(q[1]+P.t[1])/z*f-b;if(out)out.push(du,dv);e+=du*du+dv*dv}return e};
@@ -91,14 +102,18 @@ function fitBox(ms,f,P){const pts=[];for(const m of ms)world[m.id].loc.p.forEach
   let best=null;for(const d of[-.7,-.25,.25,.7]){const y=face+d;let v=[g[0]-Math.sin(y+Math.atan2(w.n[0],w.n[2]))*3.4,g[2]-Math.cos(y+Math.atan2(w.n[0],w.n[2]))*3.4,y],e=err(v),lam=1e-3;
     for(let k=0;k<14;k++){const r0=[];if(err(v,r0)>1e8)break;const Jc=[0,1,2].map(i=>{const h=i<2?.01:.001,u=v.slice(),o=[];u[i]+=h;err(u,o);return o.map((x,j)=>(x-r0[j])/h)}),A=[0,1,2].map(i=>[0,1,2,3].map(j=>j<3?Jc[i].reduce((s,x,n)=>s+x*Jc[j][n],0):-Jc[i].reduce((s,x,n)=>s+x*r0[n],0)));for(let i=0;i<3;i++)A[i][i]*=1+lam;const st=solve(A,3);if(!st)break;const u=v.map((x,i)=>x+st[i]),e2=err(u);if(e2<e){const dn=e-e2<1e-4*e;v=u;e=e2;lam*=.3;if(dn)break}else{lam*=8;if(lam>1e5)break}}
     if(!best||e<best.e)best={v,e}}return best&&{x:best.v[0],z:best.v[1],yaw:best.v[2],rms:Math.sqrt(best.e/pts.length)}}
+// a box that should be in full view but is not there for a while was taken away (or was never there): forget it
+function gone(ms,f,P){for(const b in POS){const o=POS[b];if(!o.known)continue;if(ms.some(m=>world[m.id].box===b)){o.lost=0;continue}let vis=false;for(const id of ids[b]){const q=world[id];if((P.pos[0]-q.c[0])*q.n[0]+(P.pos[2]-q.c[2])*q.n[2]<14)continue;const c=mul(P.R,q.c),z=c[2]+P.t[2];if(z<12||z>75)continue;const u=(c[0]+P.t[0])/z*f+W/2,v=(c[1]+P.t[1])/z*f+H/2,r=f*4/z;if(u<r||v<r||u>W-r||v>H-r)continue;
+      let hid=false;for(const k in POS)if(k!==b&&POS[k].known)for(let t=.1;t<.95;t+=.05)if(Math.hypot(P.pos[0]+(q.c[0]-P.pos[0])*t-POS[k].x,P.pos[2]+(q.c[2]-P.pos[2])*t-POS[k].z)<5.5)hid=true;if(!hid)vis=true}
+    o.lost=vis?(o.lost||0)+1:Math.max(0,(o.lost||0)-1);if(o.lost>45){o.lost=0;o.met=false;o.g=++gid;o.q=[]}}}
 const med=a=>a.slice().sort((x,y)=>x-y)[a.length>>1],wrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
 // watch the boxes next to the one that fixes the camera, and move them in the model to where they really stand
-function learn(ms,f,P){const by={};for(const m of ms)(by[world[m.id].box]=by[world[m.id].box]||[]).push(m);const ar=b=>by[b].reduce((s,m)=>s+m.area,0),bs=Object.keys(by),kn=bs.filter(b=>POS[b].known);if(bs.length<2||!kn.length)return;const ref=kn.reduce((a,b)=>ar(b)>ar(a)?b:a);let cam=null;
+function learn(ms,f,P){gone(ms,f,P);const by={};for(const m of ms.filter(m=>POS[world[m.id].box].known||seenAt[m.id]&&seenAt[m.id].n>=5))(by[world[m.id].box]=by[world[m.id].box]||[]).push(m);const ar=b=>by[b].reduce((s,m)=>s+m.area,0),bs=Object.keys(by),kn=bs.filter(b=>POS[b].known);if(bs.length<2||!kn.length)return;const ref=kn.reduce((a,b)=>ar(b)>ar(a)?b:a);let cam=null;
   for(const b of bs){if(b===ref)continue;const o=POS[b];if(!cam){cam=kn.length>1?pose1(by[ref],f,P):P;if(!cam||cam.rms>tol(by[ref],2))return;if(!cam.pos)cam.pos=P.pos}
     const q=fitBox(by[b],f,cam);if(!q||q.rms>tol(by[b],2.5)||Math.hypot(q.x-POS[ref].x,q.z-POS[ref].z)<6)continue;q.yaw=o.yaw+wrap(q.yaw-o.yaw);o.q.push(q);if(o.q.length>24)o.q.shift();if(o.q.length<(o.known?16:12))continue;
     const L=o.q,x=med(L.map(k=>k.x)),z=med(L.map(k=>k.z)),y=med(L.map(k=>k.yaw)),sp=med(L.map(k=>Math.hypot(k.x-x,k.z-z)));if(sp>1.5)continue;
-    const d=Math.hypot(x-o.x,z-o.z),a=Math.abs(y-o.yaw);if(!o.known||d>1.5||a>.14){setBox(b,x,z,y);o.known=true;o.q=[]}else setBox(b,o.x+(x-o.x)*.04,o.z+(z-o.z)*.04,o.yaw+(y-o.yaw)*.04)}}
+    const d=Math.hypot(x-o.x,z-o.z),a=Math.abs(y-o.yaw);if(!o.known)join(b,x,z,y);else if(d>1.5||a>.14){setBox(b,x,z,y);o.q=[]}else setBox(b,o.x+(x-o.x)*.04,o.z+(z-o.z)*.04,o.yaw+(y-o.yaw)*.04)}}
 // lens strength from single boxes seen from a corner (two sides at once): the angle between the sides is always 90 degrees, so the distance between boxes does not matter
 const corner=ms=>{const by={};for(const m of ms)(by[world[m.id].box]=by[world[m.id].box]||[]).push(m);return Object.values(by).filter(a=>a.length>1)};
-function calibrate(frames){const gs=frames.flatMap(corner);let bf=0,be=1e9;const run=(a,b,st)=>{for(let k=a;k<b;k+=st){let e=0;for(const ms of gs){const p=pose1(ms,k*W,null);e+=p?Math.min(p.rms,8)**2:64}if(e<be){be=e;bf=k}}};run(.5,1.25,.03);run(bf-.03,bf+.031,.005);return{f:bf,err:Math.sqrt(be/gs.length)}}
-return{setup,detect,pose,follow,track,pick,learn,corner,POS,calibrate,world,BOX,size:()=>[W,H]}})();
+function calibrate(frames){const gs=frames.flatMap(corner);let bf=0,be=1e9;const run=(a,b,st)=>{for(let k=a;k<b;k+=st){let e=0;for(const ms of gs){const p=pose1(ms,k*Math.max(W,H),null);e+=p?Math.min(p.rms,8)**2:64}if(e<be){be=e;bf=k}}};run(.5,1.25,.03);run(bf-.03,bf+.031,.005);return{f:bf,err:Math.sqrt(be/gs.length)}}
+return{setup,detect,pose,follow,track,pick,learn,corner,POS,calibrate,world,BOX,size:()=>[W,H],group:()=>cur}})();
